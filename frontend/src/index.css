@@ -1,0 +1,44 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* Leaflet map styles */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  background: #080d1a;
+}
+
+/* Google Maps Dark Mode Transit Navigation Filter */
+.dark-transit-tiles {
+  filter: brightness(0.62) invert(1) contrast(3.2) hue-rotate(200deg) saturate(0.35);
+}
+
+/* Custom Tooltips */
+.leaflet-tooltip.custom-station-tooltip {
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-weight: 600;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+  padding: 3px 7px;
+}
+.leaflet-tooltip.custom-station-tooltip::before {
+  border-top-color: rgba(15, 23, 42, 0.92);
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
