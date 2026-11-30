@@ -13,6 +13,37 @@ interface DashboardSidebarProps {
   isLoading: boolean;
 }
 
+// User-friendly display helpers for passengers
+const getSeverityConfig = (severity: string) => {
+  switch (severity) {
+    case 'PLATFORM':
+      return {
+        label: 'Platform Change',
+        badgeBg: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
+        cardBg: 'bg-purple-950/30 border-purple-500/30 text-purple-200',
+      };
+    case 'DELAY':
+      return {
+        label: 'Delayed',
+        badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        cardBg: 'bg-amber-950/30 border-amber-500/30 text-amber-200',
+      };
+    case 'WARNING':
+      return {
+        label: 'Alert',
+        badgeBg: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+        cardBg: 'bg-rose-950/30 border-rose-500/30 text-rose-200',
+      };
+    case 'INFO':
+    default:
+      return {
+        label: 'Notice',
+        badgeBg: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
+        cardBg: 'bg-blue-950/30 border-blue-500/30 text-blue-200',
+      };
+  }
+};
+
 export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   telemetries,
   alerts,
@@ -82,27 +113,30 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         {/* Active Alerts */}
         {alerts.length > 0 && (
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400 uppercase tracking-wider mb-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400 tracking-wide mb-2">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
-              Active System Advisories ({alerts.length})
+              Live Train Updates & Delays ({alerts.length})
             </div>
             <div className="space-y-2">
-              {alerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className="bg-amber-950/30 border border-amber-500/30 p-2.5 rounded-lg text-xs"
-                >
-                  <div className="flex items-center justify-between font-semibold text-amber-200">
-                    <span>{alert.title}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 uppercase">
-                      {alert.severity}
-                    </span>
+              {alerts.map((alert) => {
+                const config = getSeverityConfig(alert.severity);
+                return (
+                  <div
+                    key={alert.id}
+                    className={`border p-2.5 rounded-lg text-xs ${config.cardBg}`}
+                  >
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>{alert.title}</span>
+                      <span className={`text-[10px] px-2 py-0.5 rounded border font-bold ${config.badgeBg}`}>
+                        {config.label}
+                      </span>
+                    </div>
+                    <p className="text-slate-300 text-[11px] mt-1.5 leading-relaxed">
+                      {alert.message}
+                    </p>
                   </div>
-                  <p className="text-slate-300 text-[11px] mt-1 leading-relaxed">
-                    {alert.message}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

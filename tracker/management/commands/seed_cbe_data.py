@@ -204,17 +204,23 @@ class Command(BaseCommand):
                 }
             )
 
-        # 4. Realistic railway operational alerts
+        # 4. Realistic passenger & railway alerts
         TrainAlert.objects.get_or_create(
             train=Train.objects.get(train_number="12678"),
-            title="Speed Regulation at Podanur Outer",
-            message="Train 12678 speed restricted to 62 km/h due to caution order at Podanur Yard curve.",
+            title="Running 8 Mins Late",
+            message="Train 12678 speed regulated due to track inspection work near Podanur Junction.",
             severity="DELAY"
         )
         TrainAlert.objects.get_or_create(
+            train=Train.objects.get(train_number="12675"),
+            title="Platform Change at Coimbatore Main",
+            message="Kovai Superfast Express will now depart from Platform 2 instead of Platform 1.",
+            severity="PLATFORM"
+        )
+        TrainAlert.objects.get_or_create(
             train=Train.objects.get(train_number="20643"),
-            title="High Speed Clearance Granted",
-            message="Train 20643 Coimbatore - Chennai Vande Bharat running on high priority green signal corridor.",
+            title="On Time & Priority Clearance",
+            message="Coimbatore - Chennai Vande Bharat is running on schedule with green signal clearance.",
             severity="INFO"
         )
 
