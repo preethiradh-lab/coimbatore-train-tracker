@@ -1,20 +1,26 @@
 import React from 'react';
-import { 
-  Clock, 
-  Leaf, 
-  Calendar,
+import {
+  Clock,
   CloudSun,
   FileDown,
   Play,
   Pause,
   FastForward,
-  ArrowUpRight,
   Train as TrainIcon,
   Maximize2,
   X,
-  Compass,
   Navigation,
-  ChevronDown
+  Search,
+  AlertCircle,
+  Radio,
+  CheckCircle2,
+  AlertTriangle,
+  StopCircle,
+  HelpCircle,
+  Bell,
+  MapPin,
+  RefreshCw,
+  Gauge
 } from 'lucide-react';
 import { RailwayMap } from './components/map/RailwayMap';
 import {
@@ -26,18 +32,73 @@ import {
 } from './api/trainApi';
 import type { Station, TrackRoute, LiveTrainTelemetry, TrainAlert } from './types/train';
 
+// Status Badge Visual Helper
+const getStatusBadge = (train: LiveTrainTelemetry) => {
+  const isStopped = train.speed_kmh === 0;
+  const isDelayed = train.delay_minutes > 0;
+
+  if (isStopped) {
+    return {
+      label: 'Stopped',
+      color: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+      icon: StopCircle,
+      dot: 'bg-rose-500',
+    };
+  }
+  if (isDelayed) {
+    return {
+      label: `Delayed +${train.delay_minutes}m`,
+      color: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+      icon: AlertTriangle,
+      dot: 'bg-amber-400',
+    };
+  }
+  if (train.current_status && train.current_status.toLowerCase().includes('completed')) {
+    return {
+      label: 'Completed',
+      color: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
+      icon: CheckCircle2,
+      dot: 'bg-blue-400',
+    };
+  }
+  if (train.speed_kmh > 0) {
+    return {
+      label: 'Running',
+      color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+      icon: Radio,
+      dot: 'bg-emerald-400',
+    };
+  }
+  return {
+    label: 'Unknown',
+    color: 'bg-slate-500/20 text-slate-300 border-slate-500/40',
+    icon: HelpCircle,
+    dot: 'bg-slate-400',
+  };
+};
+
 export function App() {
   const [stations, setStations] = React.useState<Station[]>([]);
   const [routes, setRoutes] = React.useState<TrackRoute[]>([]);
   const [telemetries, setTelemetries] = React.useState<LiveTrainTelemetry[]>([]);
   const [alerts, setAlerts] = React.useState<TrainAlert[]>([]);
-  void alerts; // kept for alert data lifecycle or future expansion
-  
-  // Selected Train ID for filtration: null means "All Trains", or number
+
+  // Navigation active tab
+  const [activeNav, setActiveNav] = React.useState<'Dashboard' | 'Live Trains' | 'Train Search' | 'Alerts'>('Dashboard');
+
+  // Search State
+  const [searchQuery, setSearchQuery] = React.useState<string>('');
+  const [isSearching, setIsSearching] = React.useState<boolean>(false);
+  const [searchError, setSearchError] = React.useState<string | null>(null);
+
+  // Selected Train ID for isolation
   const [selectedTrainId, setSelectedTrainId] = React.useState<number | null>(null);
 
-  // Modal State for Expandable Map Popup with transparent backdrop
+  // Modal State for Expandable Map Popup
   const [isMapExpanded, setIsMapExpanded] = React.useState<boolean>(false);
+
+  // Last Refresh Timestamp
+  const [lastRefreshed, setLastRefreshed] = React.useState<string>('');
 
   const [isSimulating, setIsSimulating] = React.useState<boolean>(true);
   const [isLoading, setIsLoading] = React.useState<boolean>(false);
@@ -54,8 +115,10 @@ export function App() {
         setStations(stationsData);
         setRoutes(routesData);
         setAlerts(initialAlerts);
+        setLastRefreshed(new Date().toLocaleTimeString());
       } catch (err) {
         console.error('Failed to load railway data:', err);
+        setSearchError('Network error connecting to API');
       }
     };
     loadStaticData();
@@ -66,8 +129,10 @@ export function App() {
     try {
       const data = await fetchLiveTelemetry();
       setTelemetries(data);
+      setLastRefreshed(new Date().toLocaleTimeString());
     } catch (err) {
       console.error('Error fetching live train telemetry:', err);
+      setSearchError('Failed to refresh telemetry feed');
     }
   }, []);
 
@@ -84,6 +149,7 @@ export function App() {
       } else {
         await loadTelemetry();
       }
+      setLastRefreshed(new Date().toLocaleTimeString());
     } catch (err) {
       console.error('Failed to step simulation:', err);
     } finally {
@@ -105,13 +171,17 @@ export function App() {
     return telemetries.filter((t) => t.id === selectedTrainId);
   }, [telemetries, selectedTrainId]);
 
-  // Derived metrics for UI
+  // Filtered Trains based on Search Query
+  const matchingTrains = React.useMemo(() => {
+    if (!searchQuery.trim()) return telemetries;
+    const q = searchQuery.toLowerCase().trim();
+    return telemetries.filter(
+      (t) => t.train_number.toLowerCase().includes(q) || t.train_name.toLowerCase().includes(q)
+    );
+  }, [telemetries, searchQuery]);
+
+  // Derived metrics
   const totalTrains = telemetries.length;
-  const onTimeTrains = telemetries.filter((t) => t.delay_minutes === 0).length;
-  const onTimePercent = totalTrains > 0 ? ((onTimeTrains / totalTrains) * 100).toFixed(1) : '94.7';
-  const avgSpeed = telemetries.length > 0 
-    ? Math.round(telemetries.reduce((acc, t) => acc + t.speed_kmh, 0) / telemetries.length) 
-    : 72;
 
   // Selected or Hero Train details
   const selectedTrain = telemetries.find((t) => t.id === selectedTrainId);
@@ -119,32 +189,82 @@ export function App() {
 
   return (
     <div className="w-screen h-screen bg-[#070b13] text-slate-100 flex flex-col overflow-hidden select-none relative">
-      {/* ================= TOP BAR (CLEAN & CLASSY) ================= */}
-      <header className="h-14 bg-[#0c121e]/90 border-b border-slate-800/80 px-6 flex items-center justify-between shrink-0 z-40">
-        {/* Clean Logo */}
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center font-black text-white text-base shadow-lg shadow-orange-950/40">
-            🚆
+
+      {/* ================= SECTION A: HEADER ================= */}
+      <header className="h-15 bg-[#0c121e]/95 border-b border-slate-800/80 px-5 flex items-center justify-between shrink-0 z-40 backdrop-blur">
+        {/* Logo and Name */}
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-600 via-amber-500 to-amber-400 flex items-center justify-center font-black text-white text-lg shadow-lg shadow-orange-950/40">
+              🚆
+            </div>
+            <div>
+              <span className="font-extrabold tracking-tight text-white text-base">
+                Coimbatore Live Train Tracker
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="font-extrabold tracking-tight text-white text-base">
-              Railrix
-            </span>
-            <span className="text-xs text-slate-400 ml-2 hidden sm:inline">
-              Coimbatore Live Train Tracker
-            </span>
-          </div>
+
+          {/* Navigation Links */}
+          <nav className="hidden md:flex items-center gap-1 ml-2">
+            {[
+              { id: 'Dashboard', icon: Radio },
+              { id: 'Live Trains', icon: TrainIcon },
+              { id: 'Train Search', icon: Search },
+              { id: 'Alerts', icon: Bell },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeNav === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveNav(tab.id as any)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${isActive
+                      ? 'bg-orange-500/20 text-orange-400 border border-orange-500/40 shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                    }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {tab.id}
+                  {tab.id === 'Alerts' && alerts.length > 0 && (
+                    <span className="w-4 h-4 rounded-full bg-amber-500/20 text-amber-300 text-[9px] flex items-center justify-center font-mono font-bold ml-0.5">
+                      {alerts.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* Header Right Actions */}
-        <div className="flex items-center gap-3">
-          {/* Quick Simulation Toggles */}
+        {/* Live Monitoring Indicator & Refresh Timestamp */}
+        <div className="flex items-center gap-4">
+          {/* Live Monitoring Status Indicator */}
+          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isSimulating ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}></span>
+              <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isSimulating ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}></span>
+            </span>
+            <span className="font-semibold text-slate-300 text-[11px]">
+              {isSimulating ? 'Live Monitoring Active' : 'Monitoring Paused'}
+            </span>
+          </div>
+
+          {/* Last Refresh Timestamp */}
+          <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-400 bg-slate-900/60 px-2.5 py-1 rounded-lg border border-slate-800/60">
+            <RefreshCw className="w-3 h-3 text-cyan-400" />
+            <span>Refreshed:</span>
+            <strong className="text-slate-200 font-mono text-[11px]">{lastRefreshed || 'Just now'}</strong>
+          </div>
+
+          {/* Simulation Toggles */}
           <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-lg">
             <button
               onClick={() => setIsSimulating(!isSimulating)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold transition ${
-                isSimulating ? 'bg-amber-600/30 text-amber-300 border border-amber-500/30' : 'bg-emerald-600 text-white'
-              }`}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold transition ${isSimulating ? 'bg-amber-600/30 text-amber-300 border border-amber-500/30' : 'bg-emerald-600 text-white'
+                }`}
             >
               {isSimulating ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               {isSimulating ? 'Pause' : 'Live'}
@@ -158,194 +278,252 @@ export function App() {
               <FastForward className="w-3.5 h-3.5" />
             </button>
           </div>
-
-          <div className="h-6 w-px bg-slate-800 hidden sm:block"></div>
-
-          {/* User Profile */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center text-xs font-bold text-slate-200">
-              SM
-            </div>
-            <div className="hidden sm:block text-left text-xs">
-              <div className="font-bold text-slate-200 leading-tight">Station Master</div>
-              <div className="text-[10px] text-slate-400">Coimbatore Central</div>
-            </div>
-          </div>
         </div>
       </header>
 
       {/* ================= MAIN DASHBOARD GRID ================= */}
       <main className="flex-1 p-3.5 grid grid-cols-12 gap-3.5 overflow-hidden">
-        
-        {/* ------------ LEFT COLUMN: Performance & Train Selector (3 Cols) ------------ */}
-        <div className="col-span-12 lg:col-span-3 flex flex-col gap-3.5 overflow-y-auto">
-          {/* 1. Performance Overview Card */}
+
+        {/* ------------ LEFT COLUMN: Train Search & Train Information Card (3.5 Cols) ------------ */}
+        <div className="col-span-12 lg:col-span-4 flex flex-col gap-3.5 overflow-y-auto">
+
+          {/* ================= SECTION B: TRAIN SEARCH ================= */}
           <div className="hud-card p-3.5 rounded-2xl flex flex-col">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-slate-300">Performance Overview</span>
-              <span className="text-[10px] text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700/60 flex items-center gap-1">
-                <Calendar className="w-2.5 h-2.5" /> Live Today
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Search className="w-4 h-4 text-orange-400" /> Train Search
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {matchingTrains.length} Available
               </span>
             </div>
 
-            <div className="text-[11px] text-slate-400">Overall Efficiency</div>
-            <div className="flex items-baseline gap-2.5 my-1">
-              <span className="text-3xl font-extrabold text-white tracking-tight">96.4%</span>
-              <span className="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded flex items-center">
-                <ArrowUpRight className="w-3 h-3" /> +4.2%
-              </span>
-            </div>
-
-            {/* Glowing Orange Area Sparkline (SVG) */}
-            <div className="h-16 w-full my-1 relative">
-              <svg className="w-full h-full overflow-visible" viewBox="0 0 100 40" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="glowGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f97316" stopOpacity="0.45" />
-                    <stop offset="100%" stopColor="#f97316" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M0,28 Q15,10 30,22 T60,12 T85,20 T100,8 L100,40 L0,40 Z"
-                  fill="url(#glowGrad)"
-                />
-                <path
-                  d="M0,28 Q15,10 30,22 T60,12 T85,20 T100,8"
-                  fill="none"
-                  stroke="#f97316"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-
-            {/* Mini stat pills */}
-            <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-slate-800/80 text-center">
-              <div className="bg-slate-900/60 p-1.5 rounded-lg border border-slate-800">
-                <div className="text-[10px] text-slate-400">On-Time</div>
-                <div className="text-xs font-bold text-slate-200 mt-0.5">{onTimePercent}%</div>
-              </div>
-              <div className="bg-slate-900/60 p-1.5 rounded-lg border border-slate-800">
-                <div className="text-[10px] text-slate-400">Avg Speed</div>
-                <div className="text-xs font-bold text-emerald-400 mt-0.5">{avgSpeed} km/h</div>
-              </div>
-              <div className="bg-slate-900/60 p-1.5 rounded-lg border border-slate-800">
-                <div className="text-[10px] text-slate-400">Active</div>
-                <div className="text-xs font-bold text-orange-400 mt-0.5">{totalTrains} Trains</div>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. LIVE TRAIN SELECTOR COMBOBOX CARD (Replaced Locomotive Health) */}
-          <div className="hud-card p-4 rounded-2xl flex-1 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 bg-orange-500/20 text-orange-400 rounded-lg border border-orange-500/30">
-                    <TrainIcon className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-bold text-white">Live Train Selector</span>
-                </div>
-                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  Active GPS
-                </span>
-              </div>
-
-              <label className="text-[11px] text-slate-400 block mb-1.5">
-                Choose train to isolate on live map:
-              </label>
-
-              {/* Styled Select Dropdown (Combo Box) */}
-              <div className="relative">
-                <select
-                  value={selectedTrainId === null ? '' : selectedTrainId}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setSelectedTrainId(val === '' ? null : Number(val));
-                  }}
-                  className="w-full bg-slate-950/90 border border-slate-700/80 rounded-xl px-3 py-2.5 text-xs text-white appearance-none focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 cursor-pointer shadow-inner pr-8 font-medium"
+            {/* Search Input Bar */}
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Search by train number or name (e.g. 20643, Vande Bharat)..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsSearching(true);
+                  setTimeout(() => setIsSearching(false), 200);
+                }}
+                className="w-full bg-slate-950/90 border border-slate-700/80 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition"
+              />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-2 text-slate-400 hover:text-white text-xs p-0.5"
                 >
-                  <option value="">🌟 Show All Running Trains ({telemetries.length})</option>
-                  {telemetries.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      #{t.train_number} - {t.train_name} ({t.source_station_code} ➔ {t.dest_station_code})
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-3 top-3 pointer-events-none text-slate-400">
-                  <ChevronDown className="w-4 h-4" />
-                </div>
-              </div>
-
-              {/* Selected Train Real-Time Details Card */}
-              {selectedTrain ? (
-                <div className="mt-3.5 bg-slate-950/70 border border-orange-500/30 rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-orange-400">
-                      #{selectedTrain.train_number}
-                    </span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${
-                      selectedTrain.delay_minutes > 0 
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' 
-                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    }`}>
-                      {selectedTrain.delay_minutes > 0 ? `+${selectedTrain.delay_minutes}m Late` : 'On Time'}
-                    </span>
-                  </div>
-
-                  <div className="text-xs font-bold text-slate-100 truncate">
-                    {selectedTrain.train_name}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 text-[11px]">
-                    <div>
-                      <div className="text-slate-400 text-[10px]">Current Speed</div>
-                      <div className="font-mono font-bold text-emerald-400 text-sm">
-                        {selectedTrain.speed_kmh} km/h
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-400 text-[10px]">Bearing Angle</div>
-                      <div className="font-mono font-bold text-cyan-400 text-sm flex items-center gap-1">
-                        <Compass className="w-3.5 h-3.5" />
-                        {Math.round(selectedTrain.heading_deg)}°
-                      </div>
-                    </div>
-                  </div>
-
-                  {selectedTrain.next_station_name && (
-                    <div className="text-[11px] text-slate-400 pt-1.5 flex items-center gap-1">
-                      <Navigation className="w-3 h-3 text-blue-400 shrink-0" />
-                      <span>Next:</span>
-                      <strong className="text-slate-200">{selectedTrain.next_station_name}</strong>
-                      <span className="text-slate-500">({selectedTrain.eta_next_station})</span>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="mt-3.5 bg-slate-900/40 border border-dashed border-slate-800 rounded-xl p-3 text-center text-xs text-slate-400">
-                  Select a train above to isolate its real-time GPS track on the map.
-                </div>
+                  ✕
+                </button>
               )}
             </div>
 
-            {/* Quick reset button */}
-            {selectedTrainId !== null && (
+            {/* Results Container with Loading, Empty & Error States */}
+            <div className="mt-2.5 space-y-1.5 max-h-36 overflow-y-auto pr-1">
+              {/* Error State */}
+              {searchError && (
+                <div className="p-2.5 rounded-xl bg-red-950/40 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{searchError}</span>
+                </div>
+              )}
+
+              {/* Loading State */}
+              {isSearching && (
+                <div className="p-3 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-orange-400" />
+                  Searching train database...
+                </div>
+              )}
+
+              {/* Empty State */}
+              {!isSearching && matchingTrains.length === 0 && (
+                <div className="p-4 rounded-xl bg-slate-900/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
+                  <TrainIcon className="w-5 h-5 mx-auto mb-1 text-slate-500 opacity-60" />
+                  No matching trains found for "<strong className="text-slate-300">{searchQuery}</strong>".
+                </div>
+              )}
+
+              {/* Matching Train Results */}
+              {!isSearching && matchingTrains.map((train) => {
+                const isSelected = selectedTrainId === train.id;
+                const statusInfo = getStatusBadge(train);
+                return (
+                  <div
+                    key={train.id}
+                    onClick={() => setSelectedTrainId(isSelected ? null : train.id)}
+                    className={`p-2 rounded-xl border cursor-pointer transition flex items-center justify-between ${isSelected
+                        ? 'bg-orange-500/15 border-orange-500/80 ring-1 ring-orange-500/50'
+                        : 'bg-slate-900/70 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/50'
+                      }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-800 text-orange-400 shrink-0">
+                        #{train.train_number}
+                      </span>
+                      <div className="truncate">
+                        <div className="text-xs font-bold text-slate-100 truncate">{train.train_name}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">
+                          {train.source_station_code} ➔ {train.dest_station_code}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 ml-2">
+                      <span className={`text-[9px] px-1.5 py-0.5 rounded border font-semibold inline-flex items-center gap-1 ${statusInfo.color}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`}></span>
+                        {statusInfo.label}
+                      </span>
+                      <div className="text-[10px] font-mono text-emerald-400 font-bold mt-0.5">
+                        {train.speed_kmh} km/h
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ================= SECTION C: TRAIN INFORMATION CARD ================= */}
+          <div className="hud-card p-4 rounded-2xl flex-1 flex flex-col justify-between">
+            {selectedTrain ? (
+              <div className="space-y-3">
+                {/* Header */}
+                <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-extrabold px-2 py-0.5 rounded-md bg-orange-600 text-white font-mono shadow">
+                      #{selectedTrain.train_number}
+                    </span>
+                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                      {selectedTrain.train_type.replace('_', ' ')}
+                    </span>
+                  </div>
+
+                  {/* Running Status Pill */}
+                  {(() => {
+                    const status = getStatusBadge(selectedTrain);
+                    const StatusIcon = status.icon;
+                    return (
+                      <span className={`text-xs px-2.5 py-1 rounded-full border font-bold flex items-center gap-1.5 ${status.color}`}>
+                        <StatusIcon className="w-3.5 h-3.5" />
+                        {status.label}
+                      </span>
+                    );
+                  })()}
+                </div>
+
+                {/* Train Name */}
+                <div>
+                  <h3 className="text-base font-extrabold text-white tracking-tight">
+                    {selectedTrain.train_name}
+                  </h3>
+                  <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-1">
+                    <span>Operational Status:</span>
+                    <strong className="text-slate-200">{selectedTrain.current_status}</strong>
+                  </div>
+                </div>
+
+                {/* 2x2 Telemetry Grid */}
+                <div className="grid grid-cols-2 gap-2.5 bg-slate-950/70 p-3 rounded-xl border border-slate-800/80">
+                  {/* Current Speed */}
+                  <div>
+                    <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <Gauge className="w-3 h-3 text-emerald-400" /> Current Speed
+                    </div>
+                    <div className="font-mono text-lg font-black text-emerald-400 mt-0.5">
+                      {selectedTrain.speed_kmh} <span className="text-xs font-normal text-slate-400">km/h</span>
+                    </div>
+                  </div>
+
+                  {/* Delay Info */}
+                  <div>
+                    <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-amber-400" /> Delay Status
+                    </div>
+                    <div className={`font-mono text-sm font-bold mt-1 ${selectedTrain.delay_minutes > 0 ? 'text-amber-400' : 'text-emerald-400'
+                      }`}>
+                      {selectedTrain.delay_minutes > 0 ? `+${selectedTrain.delay_minutes} Mins Late` : 'On Schedule (0m)'}
+                    </div>
+                  </div>
+
+                  {/* Route: Source & Dest */}
+                  <div className="col-span-2 pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="text-slate-500 text-[10px]">Source:</span>{' '}
+                      <strong className="text-white font-mono">{selectedTrain.source_station_code}</strong>
+                    </div>
+                    <div className="text-slate-600 font-bold">➔</div>
+                    <div>
+                      <span className="text-slate-500 text-[10px]">Destination:</span>{' '}
+                      <strong className="text-white font-mono">{selectedTrain.dest_station_code}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Next Station & Reported Coordinates */}
+                <div className="space-y-1.5 text-xs">
+                  {selectedTrain.next_station_name && (
+                    <div className="bg-slate-900/60 p-2 rounded-lg border border-slate-800 flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Navigation className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                        <span className="text-slate-400">Next Station:</span>
+                        <strong className="text-white">{selectedTrain.next_station_name}</strong>
+                      </div>
+                      <span className="text-[10px] bg-blue-500/10 text-blue-300 px-2 py-0.5 rounded border border-blue-500/20 font-mono">
+                        ETA: {selectedTrain.eta_next_station}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Current Reported Location */}
+                  <div className="bg-slate-900/60 p-2 rounded-lg border border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+                    <span className="flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-orange-400" />
+                      GPS Coords:
+                    </span>
+                    <span className="font-mono text-slate-200">
+                      {selectedTrain.latitude.toFixed(4)}°N, {selectedTrain.longitude.toFixed(4)}°E
+                    </span>
+                  </div>
+
+                  {/* Last Updated Timestamp */}
+                  <div className="text-[10px] text-slate-500 text-right">
+                    Telemetry updated: {new Date(selectedTrain.last_updated).toLocaleTimeString()}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-8 space-y-2">
+                <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mx-auto text-orange-400 shadow">
+                  <TrainIcon className="w-6 h-6" />
+                </div>
+                <div className="text-sm font-bold text-slate-200">No Train Selected</div>
+                <p className="text-xs text-slate-400 max-w-xs mx-auto">
+                  Select a train from the search results or the list to view its complete telemetry and isolate its live track on the map.
+                </p>
+              </div>
+            )}
+
+            {/* Deselect / Reset button */}
+            {selectedTrain && (
               <button
                 onClick={() => setSelectedTrainId(null)}
-                className="w-full mt-3 py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-semibold transition border border-slate-700"
+                className="w-full mt-2 py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-semibold transition border border-slate-700"
               >
-                Clear Selection (Show All Trains)
+                Clear Selection & Show All Trains on Map
               </button>
             )}
           </div>
         </div>
 
-        {/* ------------ CENTER COLUMN: Hero Visual & Expandable Network Map (6 Cols) ------------ */}
-        <div className="col-span-12 lg:col-span-6 flex flex-col gap-3.5 overflow-hidden">
+        {/* ------------ CENTER COLUMN: Hero Visual & Rail Network Map (5 Cols) ------------ */}
+        <div className="col-span-12 lg:col-span-5 flex flex-col gap-3.5 overflow-hidden">
           {/* Top Half: Cinematic Hero Train Backdrop */}
-          <div className="relative h-60 rounded-2xl overflow-hidden border border-slate-800/80 shadow-2xl group shrink-0">
+          <div className="relative h-56 rounded-2xl overflow-hidden border border-slate-800/80 shadow-2xl group shrink-0">
             <img
               src="https://images.unsplash.com/photo-1515165562839-978bbcf18277?q=80&w=1470&auto=format&fit=crop"
               alt="Electric High-Speed Train"
@@ -392,7 +570,7 @@ export function App() {
           </div>
 
           {/* Bottom Half: Clickable Expandable Live Network Map */}
-          <div 
+          <div
             className="flex-1 hud-card rounded-2xl overflow-hidden border border-slate-800/80 flex flex-col relative min-h-[220px] group cursor-pointer"
             onClick={() => setIsMapExpanded(true)}
             title="Click to expand map into full popup view"
@@ -410,7 +588,7 @@ export function App() {
               </div>
 
               {/* Click to expand pill button */}
-              <button 
+              <button
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsMapExpanded(true);
@@ -435,33 +613,58 @@ export function App() {
           </div>
         </div>
 
-        {/* ------------ RIGHT COLUMN: Live Train Status & Energy Analytics (3 Cols) ------------ */}
+        {/* ------------ RIGHT COLUMN: Alerts & Live Fleet Feed (3 Cols) ------------ */}
         <div className="col-span-12 lg:col-span-3 flex flex-col gap-3.5 overflow-y-auto">
-          {/* 1. Live Trains Status Feed (Upper Right) */}
-          <div className="hud-card p-3.5 rounded-2xl flex flex-col max-h-[300px]">
+          {/* Active Alerts Panel */}
+          {alerts.length > 0 && (
+            <div className="hud-card p-3 rounded-2xl space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-amber-400">
+                <span className="flex items-center gap-1.5">
+                  <Bell className="w-3.5 h-3.5" /> Live Travel Alerts ({alerts.length})
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {alerts.map((a) => (
+                  <div key={a.id} className="p-2 rounded-lg bg-amber-950/25 border border-amber-500/30 text-xs">
+                    <div className="flex items-center justify-between font-semibold text-amber-200">
+                      <span>{a.title}</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 uppercase">
+                        {a.severity}
+                      </span>
+                    </div>
+                    <p className="text-slate-300 text-[10px] mt-1 leading-relaxed">
+                      {a.message}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Live Train Status Feed */}
+          <div className="hud-card p-3.5 rounded-2xl flex-1 flex flex-col min-h-[220px]">
             <div className="flex items-center justify-between mb-2 shrink-0">
-              <span className="text-xs font-bold text-slate-300">Live Train Status</span>
-              <span 
+              <span className="text-xs font-bold text-slate-300">Live Trains on Route</span>
+              <span
                 onClick={() => setSelectedTrainId(null)}
                 className="text-[10px] text-orange-400 font-semibold cursor-pointer hover:underline"
               >
-                {selectedTrainId ? 'Reset Filter' : `Showing All (${telemetries.length})`}
+                {selectedTrainId ? 'Reset Filter' : `All (${telemetries.length})`}
               </span>
             </div>
 
-            <div className="overflow-y-auto space-y-2 pr-1">
+            <div className="overflow-y-auto space-y-2 pr-1 flex-1">
               {telemetries.map((train) => {
                 const isSelected = selectedTrainId === train.id;
-                const isDelayed = train.delay_minutes > 0;
+                const status = getStatusBadge(train);
                 return (
                   <div
                     key={train.id}
                     onClick={() => setSelectedTrainId(isSelected ? null : train.id)}
-                    className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
-                      isSelected
+                    className={`p-2.5 rounded-xl border cursor-pointer transition-all ${isSelected
                         ? 'bg-blue-950/80 border-orange-500 ring-1 ring-orange-500/50 shadow-md'
                         : 'bg-slate-900/70 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/40'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
@@ -478,12 +681,12 @@ export function App() {
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1.5">
-                      <span className="flex items-center gap-1">
-                        <span className={`w-1.5 h-1.5 rounded-full ${isDelayed ? 'bg-amber-400' : 'bg-emerald-400'}`}></span>
-                        {isDelayed ? `Delayed +${train.delay_minutes}m` : 'On Time'}
+                      <span className={`px-1.5 py-0.2 rounded border font-semibold inline-flex items-center gap-1 ${status.color}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`}></span>
+                        {status.label}
                       </span>
                       <span className="font-mono text-slate-300">
-                        To: {train.dest_station_code}
+                        {train.source_station_code} ➔ {train.dest_station_code}
                       </span>
                     </div>
                   </div>
@@ -491,78 +694,11 @@ export function App() {
               })}
             </div>
           </div>
-
-          {/* 2. Traction Energy Card */}
-          <div className="hud-card p-3.5 rounded-2xl flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-slate-300">Traction Energy</span>
-              <span className="text-[10px] text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700/60">
-                OHE 25kV AC
-              </span>
-            </div>
-
-            <div className="flex items-center gap-4 my-2">
-              <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
-                <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="#1e293b"
-                    strokeWidth="3.5"
-                  />
-                  <path
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="#f97316"
-                    strokeWidth="3.5"
-                    strokeDasharray="87, 100"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center">
-                  <span className="text-base font-extrabold text-white">87%</span>
-                  <span className="text-[8px] text-slate-400 uppercase">Efficiency</span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div>
-                  <div className="text-[10px] text-slate-400">Total Power Used</div>
-                  <div className="text-xs font-bold text-white flex items-center gap-1">
-                    1,284 MWh <span className="text-[10px] text-emerald-400 font-semibold">+6.2%</span>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-slate-400">Regenerative Braking</div>
-                  <div className="text-xs font-bold text-cyan-400 flex items-center gap-1">
-                    312 MWh <span className="text-[10px] text-emerald-400 font-semibold">+18.7%</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 3. Environmental Impact Card */}
-          <div className="hud-card p-3 rounded-2xl flex items-center justify-between">
-            <div>
-              <div className="text-[10px] text-slate-400">Carbon Offset Saved</div>
-              <div className="text-lg font-black text-white flex items-baseline gap-1 mt-0.5">
-                128.4 <span className="text-xs font-normal text-slate-400">Tons</span>
-              </div>
-              <div className="text-[10px] font-semibold text-emerald-400 flex items-center gap-1 mt-0.5">
-                <Leaf className="w-3 h-3" /> Equivalent to 1,240 Trees
-              </div>
-            </div>
-
-            <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-              <Leaf className="w-6 h-6" />
-            </div>
-          </div>
         </div>
       </main>
 
       {/* ================= BOTTOM STATUS BAR ================= */}
-      <footer className="h-10 bg-[#080d17] border-t border-slate-800/80 px-4 flex items-center justify-between text-xs text-slate-400 shrink-0">
+      <footer className="h-9 bg-[#080d17] border-t border-slate-800/80 px-4 flex items-center justify-between text-xs text-slate-400 shrink-0">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-1.5 text-slate-300 font-mono text-[11px]">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
@@ -584,9 +720,9 @@ export function App() {
             <span>Daily Ridership: <strong className="text-white font-mono">48,392</strong></span>
           </div>
 
-          <button 
+          <button
             onClick={() => window.print()}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold text-[11px] px-3 py-1 rounded-lg shadow transition"
+            className="flex items-center gap-1.5 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold text-[11px] px-3 py-0.5 rounded-lg shadow transition"
           >
             <FileDown className="w-3.5 h-3.5" />
             Generate Report
@@ -596,16 +732,14 @@ export function App() {
 
       {/* ================= EXPANDED MAP MODAL WITH TRANSPARENT BACKDROP ================= */}
       {isMapExpanded && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 sm:p-8 animate-in fade-in duration-200"
           onClick={() => setIsMapExpanded(false)}
         >
-          {/* Modal Container */}
-          <div 
+          <div
             className="w-full h-full max-w-6xl max-h-[88vh] bg-[#0c121e]/90 border border-slate-700/80 rounded-3xl shadow-2xl flex flex-col overflow-hidden relative"
-            onClick={(e) => e.stopPropagation()} // Prevent modal from closing when clicking inside map
+            onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
             <div className="h-12 px-5 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="p-1.5 bg-orange-500/20 text-orange-400 rounded-lg">
@@ -623,7 +757,6 @@ export function App() {
                 </div>
               </div>
 
-              {/* Close Button */}
               <button
                 onClick={() => setIsMapExpanded(false)}
                 className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition"
@@ -633,7 +766,6 @@ export function App() {
               </button>
             </div>
 
-            {/* Modal Full Map */}
             <div className="flex-1 relative">
               <RailwayMap
                 stations={stations}
